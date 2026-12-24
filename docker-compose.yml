@@ -31,6 +31,11 @@ services:
     restart: unless-stopped
     ports:
       - "8000:8000"
+    # Google, Monobank and WEBHOOK_URL come from backend/.env; `environment` below wins over it,
+    # so the local database is used even if that file points to the cloud one
+    env_file:
+      - path: ./backend/.env
+        required: false
     environment:
       DATABASE_USERNAME: postgres
       DATABASE_PASSWORD: postgres
@@ -43,11 +48,6 @@ services:
       REFRESH_TOKEN_EXPIRE_IN_DAYS: "7"
       SESSION_SECRET_KEY: ${SESSION_SECRET_KEY:-your-fallback-secret-key-12345}
       CLOUDINARY_URL: ${CLOUDINARY_URL}
-      # No value: passed from the shell or the root .env (not backend/.env), left unset if missing there
-      MONOBANK_TOKEN:
-      WEBHOOK_URL:
-      GOOGLE_CLIENT_ID:
-      GOOGLE_CLIENT_SECRET:
       # Local plain HTTP: the production defaults need HTTPS and block curl
       COOKIE_SECURE: "false"
       COOKIE_SAMESITE: "lax"

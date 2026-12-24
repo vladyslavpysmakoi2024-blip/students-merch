@@ -35,10 +35,16 @@ export const getOrderReceipt = async (
   return res.data;
 };
 
-export const addToCart = async ({ clothingId }: { clothingId: number }) => {
+export const addToCart = async ({
+  clothingId,
+  quantity = 1,
+}: {
+  clothingId: number;
+  quantity?: number;
+}) => {
   const res = await api.post("/cart", {
     id_clothing: clothingId,
-    quantity: 1,
+    quantity,
   });
   return res.data;
 };

@@ -1,5 +1,6 @@
 import { AxiosError } from "axios";
 import { getClothingDetail } from "@features/clothing/api";
+import { addToCart } from "@features/profile/api";
 import { CartItem } from "@shared/types/api";
 
 // Кошик покупця без акаунта. Зберігаємо лише id та кількість: назви й ціни
@@ -74,3 +75,27 @@ export const updateGuestCartItemQuantity = async ({
 
 export const removeGuestCartItem = async (cartId: number) =>
   write(read().filter((entry) => entry.product_id !== cartId));
+
+// Після входу переносить гостьовий кошик в акаунт. Повертає true, якщо щось змінилось.
+// Помилка не заважає входу: неперенесене лишається і спробується наступного разу.
+export const moveGuestCartToAccount = async (): Promise<boolean> => {
+  if (!read().length) return false;
+  try {
+    const items = await getGuestCart();
+    write(items.map(({ product_id, quantity }) => ({ product_id, quantity })));
+    for (const { product_id, quantity } of items) {
+      // Прибираємо до запиту: перезавантаження сторінки не має додати товар двічі
+      const before = read();
+      await removeGuestCartItem(product_id);
+      try {
+        await addToCart({ clothingId: product_id, quantity });
+      } catch (error) {
+        write(before);
+        throw error;
+      }
+    }
+  } catch (error) {
+    console.error("Не вдалося перенести кошик в акаунт:", error);
+  }
+  return true;
+};
