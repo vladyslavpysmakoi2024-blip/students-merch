@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from decimal import Decimal
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -6,9 +7,8 @@ from sqlalchemy.orm import selectinload
 
 from app.core.enum_models import EnumStatus
 from app.features.order.models import Order
-from app.features.order.schemas import OrderCreateSchema
+from app.features.order.schemas import GuestOrderCreateSchema, OrderCreateSchema
 from app.features.order_content.models import OrderContent
-from app.features.user.models import User
 
 
 async def get_order_detail(db: AsyncSession, order_id: int, user_id: int) -> Order | None:
@@ -79,17 +79,21 @@ async def get_status_by_name(db: AsyncSession, status_name: str) -> EnumStatus |
     return status_obj
 
 
-async def create_order(db: AsyncSession, user: User, payload: OrderCreateSchema) -> Order:
+async def create_order(db: AsyncSession, payload: OrderCreateSchema, price: Decimal, user_id: int | None) -> Order:
     current_naive_time = datetime.now(timezone.utc).replace(tzinfo=None)
     created_status = await get_status_by_name(db, "CREATED")
     status_id = created_status.id if created_status else 1
 
     new_order = Order(
-        price=payload.price,
-        id_user=user.id,
+        price=price,
+        id_user=user_id,
         date=current_naive_time,
         status_id=status_id,
     )
+    if isinstance(payload, GuestOrderCreateSchema):
+        new_order.guest_name = payload.guest_name
+        new_order.guest_phone = payload.guest_phone
+        new_order.guest_email = payload.guest_email
     db.add(new_order)
     await db.flush()
 

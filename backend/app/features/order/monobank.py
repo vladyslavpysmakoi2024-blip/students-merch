@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 import httpx
 
 from app.core.config import FRONTEND_URL, MONOBANK_TOKEN, WEBHOOK_URL
@@ -6,18 +8,23 @@ MONO_API_URL = "https://api.monobank.ua/api/merchant/invoice/create"
 
 
 async def create_invoice(
-    amount: float,
+    amount: Decimal,
     order_id: int,
+    redirect_path: str,
     basket_items: list[dict] | None = None,
 ) -> tuple[str | None, str | None]:
+    if not MONOBANK_TOKEN:
+        print("Monobank create_invoice error: MONOBANK_TOKEN is not set", flush=True)
+        return None, None
+
     headers = {"X-Token": MONOBANK_TOKEN}
     payload = {
-        "amount": int(amount * 100),  # Монобанк приймає суму в копійках
+        "amount": int(amount * 100),  # Decimal, тож копійки не губляться; Монобанк приймає суму в копійках
         "ccy": 980,  # Код гривні
         "reference": str(order_id),
         "webHookUrl": WEBHOOK_URL,
         # Куди повернути клієнта після оплати
-        "redirectUrl": f"{FRONTEND_URL.rstrip('/')}/me" if FRONTEND_URL else "http://localhost:3000/me",
+        "redirectUrl": f"{(FRONTEND_URL or 'http://localhost:3000').rstrip('/')}{redirect_path}",
     }
     if basket_items:
         payload["basketOrder"] = basket_items

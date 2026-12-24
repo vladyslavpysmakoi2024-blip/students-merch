@@ -4,8 +4,10 @@ import {
   useUpdateCartItemQuantity,
   useRemoveCartItem,
   useApplyPromoCode,
+  useCreateOrder,
 } from "@features/cart/useCart";
-import { api } from "@shared/api/instance";
+import { GuestContacts } from "@features/cart/api";
+import { useCurrentUser } from "@features/auth/useAuth";
 import { isShopper } from "@shared/lib/clothingType";
 import { optimizePhotoUrl } from "@shared/lib/clothingPhoto";
 import { PromoItem } from "@shared/types/api";
@@ -20,6 +22,16 @@ function CartPage() {
   const [promo, setPromo] = useState<PromoItem | null>(null);
   const [promoError, setPromoError] = useState("");
   const [isProcessing, setIsProcessing] = useState(false);
+  const { isLoggedIn } = useCurrentUser();
+  const createOrder = useCreateOrder();
+  const [guest, setGuest] = useState<GuestContacts>({
+    guest_name: "",
+    guest_phone: "",
+    guest_email: "",
+  });
+
+  const handleGuestChange = (e: React.ChangeEvent<HTMLInputElement>) =>
+    setGuest({ ...guest, [e.target.name]: e.target.value });
 
   const handleUpdateQuantity = (
     cartId: number,
@@ -63,7 +75,9 @@ function CartPage() {
   const discount = Number(((total * discountPercent) / 100).toFixed(2));
   const totalToPay = Number((total - discount).toFixed(2));
 
-  const handleCheckout = async () => {
+  const handleCheckout = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (isProcessing) return;
     try {
       setIsProcessing(true);
 
@@ -71,13 +85,14 @@ function CartPage() {
         Array<number>(item.quantity).fill(item.product_id),
       );
 
-      const response = await api.post("/orders", {
-        price: totalToPay,
-        id_clothing: clothingIds,
+      const order = await createOrder.mutateAsync({
+        clothingIds,
+        promo: promo?.promo,
+        guest: isLoggedIn ? undefined : guest,
       });
 
-      if (response.data?.payment_url) {
-        window.location.href = response.data.payment_url;
+      if (order.payment_url) {
+        window.location.href = order.payment_url;
       } else {
         alert(
           "Замовлення створено, але не вдалося отримати посилання на оплату.",
@@ -86,9 +101,14 @@ function CartPage() {
       }
     } catch (error: any) {
       console.error(error);
+      const detail = error.response?.data?.detail;
       alert(
         "Помилка створення замовлення: " +
-          (error.response?.data?.detail || error.message),
+          (typeof detail === "string"
+            ? detail
+            : error.response?.status === 422
+              ? "перевір контакти та кількість товарів (до 100 шт.)"
+              : error.message),
       );
       setIsProcessing(false);
     }
@@ -299,13 +319,57 @@ function CartPage() {
               <span className="total-price">{totalToPay} ₴</span>
             </div>
 
-            <button
-              className="btn-mono-pay"
-              disabled={cart.length === 0 || isProcessing}
-              onClick={handleCheckout}
-            >
-              {isProcessing ? "Генерація оплати..." : "Оплатити з mono"}
-            </button>
+            <form onSubmit={handleCheckout}>
+              {!isLoggedIn && (
+                <div className="guest-contacts">
+                  <p>Контакти для зв&apos;язку щодо замовлення</p>
+                  <input
+                    className="promo-code-input"
+                    name="guest_name"
+                    placeholder="Ім'я та прізвище"
+                    aria-label="Ім'я та прізвище"
+                    autoComplete="name"
+                    minLength={2}
+                    maxLength={100}
+                    value={guest.guest_name}
+                    onChange={handleGuestChange}
+                    required
+                  />
+                  <input
+                    className="promo-code-input"
+                    type="tel"
+                    name="guest_phone"
+                    placeholder="Телефон"
+                    aria-label="Телефон"
+                    autoComplete="tel"
+                    pattern="\s*\+?([\s\(\)\-]*\d){10,15}[\s\(\)\-]*"
+                    title="Номер телефону, наприклад +380 67 123 45 67"
+                    maxLength={25}
+                    value={guest.guest_phone}
+                    onChange={handleGuestChange}
+                    required
+                  />
+                  <input
+                    className="promo-code-input"
+                    type="email"
+                    name="guest_email"
+                    placeholder="Email"
+                    aria-label="Email"
+                    autoComplete="email"
+                    value={guest.guest_email}
+                    onChange={handleGuestChange}
+                    required
+                  />
+                </div>
+              )}
+              <button
+                className="btn-mono-pay"
+                type="submit"
+                disabled={cart.length === 0 || isProcessing}
+              >
+                {isProcessing ? "Генерація оплати..." : "Оплатити з mono"}
+              </button>
+            </form>
 
             <img
               src="/cat-checkout.png"

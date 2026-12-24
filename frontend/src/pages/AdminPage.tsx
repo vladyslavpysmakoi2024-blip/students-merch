@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { Fragment, useState } from "react";
 import { useIsMutating } from "@tanstack/react-query";
 import { useCurrentUser, useLogin, useLogout } from "@features/auth/useAuth";
 import {
@@ -15,7 +15,7 @@ import {
   useUploadClothingPhoto,
 } from "@features/admin/useAdmin";
 import { clothingPhotoSrc } from "@shared/lib/clothingPhoto";
-import { ClothingItem, PromoItem } from "@shared/types/api";
+import { ClothingItem, OrderItem, PromoItem } from "@shared/types/api";
 
 const TABS = [
   { id: "clothing", label: "Товари" },
@@ -25,10 +25,13 @@ const TABS = [
 
 type TabId = (typeof TABS)[number]["id"];
 
-const PAID_STATUS = "COMPLETED";
+const isPaid = (order: OrderItem) =>
+  ["PAID", "COMPLETED"].includes(order.status || "");
 
 const ORDER_STATUS_LABELS: Record<string, string> = {
   CREATED: "Очікує оплати",
+  PROCESSING: "Оплата обробляється",
+  PAID: "Оплачено",
   COMPLETED: "Оплачено",
   FAILED: "Оплата не пройшла",
 };
@@ -311,6 +314,10 @@ function PhotoEditor({ photos, onChange, onError }: PhotoEditorProps) {
   );
 }
 
+// Стабільна функція, тож ref спрацьовує лише при відкритті форми, а не на кожен рендер
+const scrollIntoViewOnOpen = (element: HTMLElement | null) =>
+  element?.scrollIntoView({ block: "nearest" });
+
 function ClothingTab() {
   const { clothes, isLoading, isError } = useAdminClothing();
   const { mutate: updateClothing, isPending: isUpdating } = useUpdateClothing();
@@ -404,6 +411,8 @@ function ClothingTab() {
     setForm({ mode, id, values });
   };
 
+  const isEditing = (id: number) => form?.mode === "edit" && form.id === id;
+
   const updateField = (field: keyof ClothingFormValues, value: any) =>
     setForm((prev) =>
       prev
@@ -491,6 +500,174 @@ function ClothingTab() {
   if (isError)
     return <p className="admin-error">Не вдалося завантажити товари.</p>;
 
+  const formCard = form && (
+    <form
+      className="admin-card admin-form"
+      onSubmit={handleSubmit}
+      ref={form.mode === "edit" ? scrollIntoViewOnOpen : undefined}
+    >
+      <h2 className="admin-subtitle">
+        {form.mode === "edit" && `Товар #${form.id}`}
+        {form.mode === "create" && "Новий товар"}
+        {form.mode === "bulk" &&
+          `Редагування вибраних: ${selectedIds.length} шт.`}
+      </h2>
+      {form.mode === "bulk" && (
+        <p className="admin-muted">
+          Порожні поля не змінюються. Якщо додати фото — вони замінять фото
+          в усіх вибраних товарах.
+        </p>
+      )}
+      {form.mode === "create" && (
+        <p className="admin-muted">
+          Для кожного розміру створиться окрема позиція з однаковими назвою,
+          кольором, ціною та фото.
+        </p>
+      )}
+      <div className="admin-form-grid">
+        <label className="admin-field">
+          Назва
+          <input
+            value={form.values.name}
+            onChange={(e) => updateField("name", e.target.value)}
+          />
+        </label>
+        <label className="admin-field">
+          Тип
+          <input
+            value={form.values.type}
+            onChange={(e) => updateField("type", e.target.value)}
+          />
+        </label>
+        <label className="admin-field">
+          Колір (HEX)
+          <div className="admin-color">
+            <input
+              value={form.values.color}
+              onChange={(e) => updateField("color", e.target.value)}
+              placeholder="#FFFFFF"
+            />
+            <input
+              type="color"
+              value={form.values.color || "#000000"}
+              onChange={(e) => updateField("color", e.target.value)}
+            />
+          </div>
+        </label>
+        <label className="admin-field">
+          Склад
+          <input
+            value={form.values.composition}
+            onChange={(e) => updateField("composition", e.target.value)}
+          />
+        </label>
+        <label className="admin-field">
+          Ціна, ₴
+          <input
+            type="number"
+            min="0.01"
+            step="0.01"
+            value={form.values.price}
+            onChange={(e) => updateField("price", e.target.value)}
+            required={form.mode !== "bulk"}
+          />
+        </label>
+        {form.mode === "edit" && (
+          <label className="admin-field">
+            Розмір
+            <input
+              value={form.values.size}
+              onChange={(e) => updateField("size", e.target.value)}
+            />
+          </label>
+        )}
+        {form.mode !== "create" && (
+          <label className="admin-field">
+            Кількість
+            <input
+              type="number"
+              min="0"
+              step="1"
+              value={form.values.quantity}
+              onChange={(e) => updateField("quantity", e.target.value)}
+            />
+          </label>
+        )}
+      </div>
+
+      {form.mode === "create" && form.values.sizes && (
+        <div className="admin-field admin-sizes">
+          Розміри та кількість
+          {form.values.sizes.map((row, index) => (
+            <div className="admin-size-row" key={index}>
+              <input
+                value={row.size}
+                onChange={(e) =>
+                  updateSizeRow(index, "size", e.target.value)
+                }
+                placeholder="Розмір"
+              />
+              <input
+                type="number"
+                min="0"
+                step="1"
+                value={row.quantity}
+                onChange={(e) =>
+                  updateSizeRow(index, "quantity", e.target.value)
+                }
+                placeholder="Кількість"
+              />
+              <button
+                className="admin-btn admin-btn--ghost"
+                type="button"
+                onClick={() =>
+                  updateField(
+                    "sizes",
+                    (form.values.sizes || []).filter((_, i) => i !== index),
+                  )
+                }
+              >
+                Прибрати
+              </button>
+            </div>
+          ))}
+          <button
+            className="admin-btn admin-btn--ghost admin-btn--small"
+            type="button"
+            onClick={() =>
+              updateField("sizes", [
+                ...(form.values.sizes || []),
+                { size: "", quantity: "" },
+              ])
+            }
+          >
+            + Додати розмір
+          </button>
+        </div>
+      )}
+
+      <PhotoEditor
+        photos={form.values.photos}
+        onChange={setPhotos}
+        onError={setError}
+      />
+
+      {error && <p className="admin-error">{error}</p>}
+      <div className="admin-actions">
+        <button className="admin-btn" type="submit" disabled={isSaving}>
+          Зберегти
+        </button>
+        <button
+          className="admin-btn admin-btn--ghost"
+          type="button"
+          onClick={() => setForm(null)}
+        >
+          Скасувати
+        </button>
+      </div>
+    </form>
+  );
+
   return (
     <>
       <div className="admin-stats">
@@ -505,169 +682,7 @@ function ClothingTab() {
         </div>
       </div>
 
-      {form && (
-        <form className="admin-card admin-form" onSubmit={handleSubmit}>
-          <h2 className="admin-subtitle">
-            {form.mode === "edit" && `Товар #${form.id}`}
-            {form.mode === "create" && "Новий товар"}
-            {form.mode === "bulk" &&
-              `Редагування вибраних: ${selectedIds.length} шт.`}
-          </h2>
-          {form.mode === "bulk" && (
-            <p className="admin-muted">
-              Порожні поля не змінюються. Якщо додати фото — вони замінять фото
-              в усіх вибраних товарах.
-            </p>
-          )}
-          {form.mode === "create" && (
-            <p className="admin-muted">
-              Для кожного розміру створиться окрема позиція з однаковими назвою,
-              кольором, ціною та фото.
-            </p>
-          )}
-          <div className="admin-form-grid">
-            <label className="admin-field">
-              Назва
-              <input
-                value={form.values.name}
-                onChange={(e) => updateField("name", e.target.value)}
-              />
-            </label>
-            <label className="admin-field">
-              Тип
-              <input
-                value={form.values.type}
-                onChange={(e) => updateField("type", e.target.value)}
-              />
-            </label>
-            <label className="admin-field">
-              Колір (HEX)
-              <div className="admin-color">
-                <input
-                  value={form.values.color}
-                  onChange={(e) => updateField("color", e.target.value)}
-                  placeholder="#FFFFFF"
-                />
-                <input
-                  type="color"
-                  value={form.values.color || "#000000"}
-                  onChange={(e) => updateField("color", e.target.value)}
-                />
-              </div>
-            </label>
-            <label className="admin-field">
-              Склад
-              <input
-                value={form.values.composition}
-                onChange={(e) => updateField("composition", e.target.value)}
-              />
-            </label>
-            <label className="admin-field">
-              Ціна, ₴
-              <input
-                type="number"
-                min="0.01"
-                step="0.01"
-                value={form.values.price}
-                onChange={(e) => updateField("price", e.target.value)}
-                required={form.mode !== "bulk"}
-              />
-            </label>
-            {form.mode === "edit" && (
-              <label className="admin-field">
-                Розмір
-                <input
-                  value={form.values.size}
-                  onChange={(e) => updateField("size", e.target.value)}
-                />
-              </label>
-            )}
-            {form.mode !== "create" && (
-              <label className="admin-field">
-                Кількість
-                <input
-                  type="number"
-                  min="0"
-                  step="1"
-                  value={form.values.quantity}
-                  onChange={(e) => updateField("quantity", e.target.value)}
-                />
-              </label>
-            )}
-          </div>
-
-          {form.mode === "create" && form.values.sizes && (
-            <div className="admin-field admin-sizes">
-              Розміри та кількість
-              {form.values.sizes.map((row, index) => (
-                <div className="admin-size-row" key={index}>
-                  <input
-                    value={row.size}
-                    onChange={(e) =>
-                      updateSizeRow(index, "size", e.target.value)
-                    }
-                    placeholder="Розмір"
-                  />
-                  <input
-                    type="number"
-                    min="0"
-                    step="1"
-                    value={row.quantity}
-                    onChange={(e) =>
-                      updateSizeRow(index, "quantity", e.target.value)
-                    }
-                    placeholder="Кількість"
-                  />
-                  <button
-                    className="admin-btn admin-btn--ghost"
-                    type="button"
-                    onClick={() =>
-                      updateField(
-                        "sizes",
-                        (form.values.sizes || []).filter((_, i) => i !== index),
-                      )
-                    }
-                  >
-                    Прибрати
-                  </button>
-                </div>
-              ))}
-              <button
-                className="admin-btn admin-btn--ghost admin-btn--small"
-                type="button"
-                onClick={() =>
-                  updateField("sizes", [
-                    ...(form.values.sizes || []),
-                    { size: "", quantity: "" },
-                  ])
-                }
-              >
-                + Додати розмір
-              </button>
-            </div>
-          )}
-
-          <PhotoEditor
-            photos={form.values.photos}
-            onChange={setPhotos}
-            onError={setError}
-          />
-
-          {error && <p className="admin-error">{error}</p>}
-          <div className="admin-actions">
-            <button className="admin-btn" type="submit" disabled={isSaving}>
-              Зберегти
-            </button>
-            <button
-              className="admin-btn admin-btn--ghost"
-              type="button"
-              onClick={() => setForm(null)}
-            >
-              Скасувати
-            </button>
-          </div>
-        </form>
-      )}
+      {form?.mode !== "edit" && formCard}
 
       <div className="admin-toolbar">
         <input
@@ -744,74 +759,83 @@ function ClothingTab() {
           </thead>
           <tbody>
             {visibleClothes.map((item) => (
-              <tr
-                key={item.id}
-                className={
-                  selectedIds.includes(item.id) ? "admin-row--selected" : ""
-                }
-              >
-                <td>
-                  <input
-                    type="checkbox"
-                    checked={selectedIds.includes(item.id)}
-                    onChange={() => toggleSelected(item.id)}
-                    aria-label={`Вибрати товар ${item.id}`}
-                  />
-                </td>
-                <td>
-                  {clothingPhotoSrc(item, 120) ? (
-                    <img
-                      className="admin-thumb"
-                      src={clothingPhotoSrc(item, 120) || ""}
-                      alt=""
-                      loading="lazy"
-                      decoding="async"
+              <Fragment key={item.id}>
+                <tr
+                  className={
+                    selectedIds.includes(item.id) ? "admin-row--selected" : ""
+                  }
+                >
+                  <td>
+                    <input
+                      type="checkbox"
+                      checked={selectedIds.includes(item.id)}
+                      onChange={() => toggleSelected(item.id)}
+                      aria-label={`Вибрати товар ${item.id}`}
                     />
-                  ) : (
-                    <div className="admin-thumb admin-photo-empty" />
-                  )}
-                </td>
-                <td>{item.id}</td>
-                <td>{item.name || "—"}</td>
-                <td>{item.type || "—"}</td>
-                <td>
-                  {item.color ? (
-                    <span className="admin-swatch-cell">
-                      <span
-                        className="admin-swatch"
-                        style={{ background: item.color }}
+                  </td>
+                  <td>
+                    {clothingPhotoSrc(item, 120) ? (
+                      <img
+                        className="admin-thumb"
+                        src={clothingPhotoSrc(item, 120) || ""}
+                        alt=""
+                        loading="lazy"
+                        decoding="async"
                       />
-                      {item.color_name || item.color}
-                    </span>
-                  ) : (
-                    "—"
-                  )}
-                </td>
-                <td>{item.size || "—"}</td>
-                <td>{item.price} ₴</td>
-                <td className={item.quantity ? "" : "admin-danger"}>
-                  {item.quantity ?? 0}
-                </td>
-                <td className="admin-row-actions">
-                  <button
-                    className="admin-btn admin-btn--small"
-                    type="button"
-                    onClick={() =>
-                      openForm("edit", toClothingForm(item), item.id)
-                    }
-                  >
-                    Редагувати
-                  </button>
-                  <button
-                    className="admin-btn admin-btn--small admin-btn--danger"
-                    type="button"
-                    onClick={() => handleDelete([item.id])}
-                    disabled={isDeleting}
-                  >
-                    Видалити
-                  </button>
-                </td>
-              </tr>
+                    ) : (
+                      <div className="admin-thumb admin-photo-empty" />
+                    )}
+                  </td>
+                  <td>{item.id}</td>
+                  <td>{item.name || "—"}</td>
+                  <td>{item.type || "—"}</td>
+                  <td>
+                    {item.color ? (
+                      <span className="admin-swatch-cell">
+                        <span
+                          className="admin-swatch"
+                          style={{ background: item.color }}
+                        />
+                        {item.color_name || item.color}
+                      </span>
+                    ) : (
+                      "—"
+                    )}
+                  </td>
+                  <td>{item.size || "—"}</td>
+                  <td>{item.price} ₴</td>
+                  <td className={item.quantity ? "" : "admin-danger"}>
+                    {item.quantity ?? 0}
+                  </td>
+                  <td className="admin-row-actions">
+                    <button
+                      className="admin-btn admin-btn--small"
+                      type="button"
+                      aria-expanded={isEditing(item.id)}
+                      onClick={() =>
+                        isEditing(item.id)
+                          ? setForm(null)
+                          : openForm("edit", toClothingForm(item), item.id)
+                      }
+                    >
+                      Редагувати
+                    </button>
+                    <button
+                      className="admin-btn admin-btn--small admin-btn--danger"
+                      type="button"
+                      onClick={() => handleDelete([item.id])}
+                      disabled={isDeleting}
+                    >
+                      Видалити
+                    </button>
+                  </td>
+                </tr>
+                {isEditing(item.id) && (
+                  <tr className="admin-form-row">
+                    <td colSpan={CLOTHING_COLUMNS.length + 3}>{formCard}</td>
+                  </tr>
+                )}
+              </Fragment>
             ))}
           </tbody>
         </table>
@@ -879,71 +903,77 @@ function PromoTab() {
   if (isError)
     return <p className="admin-error">Не вдалося завантажити промокоди.</p>;
 
+  const formCard = editing && (
+    <form
+      className="admin-card admin-form"
+      onSubmit={handleSubmit}
+      ref={editing.id ? scrollIntoViewOnOpen : undefined}
+    >
+      <h2 className="admin-subtitle">
+        {editing.id ? "Редагування промокоду" : "Новий промокод"}
+      </h2>
+      <div className="admin-form-grid">
+        <label className="admin-field">
+          Код
+          <input
+            value={editing.form.promo}
+            onChange={(e) => updateForm("promo", e.target.value)}
+            maxLength={50}
+            required
+          />
+        </label>
+        <label className="admin-field">
+          Знижка, %
+          <input
+            type="number"
+            min="0.01"
+            max="100"
+            step="0.01"
+            value={editing.form.discount_percent}
+            onChange={(e) =>
+              updateForm("discount_percent", e.target.value)
+            }
+            required
+          />
+        </label>
+        <label className="admin-field">
+          Діє з
+          <input
+            type="date"
+            value={editing.form.date_start}
+            onChange={(e) => updateForm("date_start", e.target.value)}
+            required
+          />
+        </label>
+        <label className="admin-field">
+          Діє до
+          <input
+            type="date"
+            value={editing.form.date_end}
+            onChange={(e) => updateForm("date_end", e.target.value)}
+            required
+          />
+        </label>
+      </div>
+      {error && <p className="admin-error">{error}</p>}
+      <div className="admin-actions">
+        <button className="admin-btn" type="submit" disabled={isPending}>
+          Зберегти
+        </button>
+        <button
+          className="admin-btn admin-btn--ghost"
+          type="button"
+          onClick={() => setEditing(null)}
+        >
+          Скасувати
+        </button>
+      </div>
+    </form>
+  );
+
   return (
     <>
-      {editing && (
-        <form className="admin-card admin-form" onSubmit={handleSubmit}>
-          <h2 className="admin-subtitle">
-            {editing.id ? "Редагування промокоду" : "Новий промокод"}
-          </h2>
-          <div className="admin-form-grid">
-            <label className="admin-field">
-              Код
-              <input
-                value={editing.form.promo}
-                onChange={(e) => updateForm("promo", e.target.value)}
-                maxLength={50}
-                required
-              />
-            </label>
-            <label className="admin-field">
-              Знижка, %
-              <input
-                type="number"
-                min="0.01"
-                max="100"
-                step="0.01"
-                value={editing.form.discount_percent}
-                onChange={(e) =>
-                  updateForm("discount_percent", e.target.value)
-                }
-                required
-              />
-            </label>
-            <label className="admin-field">
-              Діє з
-              <input
-                type="date"
-                value={editing.form.date_start}
-                onChange={(e) => updateForm("date_start", e.target.value)}
-                required
-              />
-            </label>
-            <label className="admin-field">
-              Діє до
-              <input
-                type="date"
-                value={editing.form.date_end}
-                onChange={(e) => updateForm("date_end", e.target.value)}
-                required
-              />
-            </label>
-          </div>
-          {error && <p className="admin-error">{error}</p>}
-          <div className="admin-actions">
-            <button className="admin-btn" type="submit" disabled={isPending}>
-              Зберегти
-            </button>
-            <button
-              className="admin-btn admin-btn--ghost"
-              type="button"
-              onClick={() => setEditing(null)}
-            >
-              Скасувати
-            </button>
-          </div>
-        </form>
-      )}
+      {!editing?.id && formCard}
 
       <div className="admin-toolbar">
         <button
@@ -969,36 +999,46 @@ function PromoTab() {
           </thead>
           <tbody>
             {promos.map((promo) => (
-              <tr key={promo.id}>
-                <td>{promo.promo}</td>
-                <td>{promo.discount_percent}%</td>
-                <td>{promo.date_start}</td>
-                <td>{promo.date_end}</td>
-                <td>{promoState(promo)}</td>
-                <td className="admin-row-actions">
-                  <button
-                    className="admin-btn admin-btn--small"
-                    type="button"
-                    onClick={() =>
-                      openForm(promo.id, {
-                        promo: promo.promo,
-                        discount_percent: promo.discount_percent,
-                        date_start: promo.date_start,
-                        date_end: promo.date_end,
-                      })
-                    }
-                  >
-                    Редагувати
-                  </button>
-                  <button
-                    className="admin-btn admin-btn--small admin-btn--danger"
-                    type="button"
-                    onClick={() => handleDelete(promo)}
-                  >
-                    Видалити
-                  </button>
-                </td>
-              </tr>
+              <Fragment key={promo.id}>
+                <tr>
+                  <td>{promo.promo}</td>
+                  <td>{promo.discount_percent}%</td>
+                  <td>{promo.date_start}</td>
+                  <td>{promo.date_end}</td>
+                  <td>{promoState(promo)}</td>
+                  <td className="admin-row-actions">
+                    <button
+                      className="admin-btn admin-btn--small"
+                      type="button"
+                      aria-expanded={editing?.id === promo.id}
+                      onClick={() =>
+                        editing?.id === promo.id
+                          ? setEditing(null)
+                          : openForm(promo.id, {
+                              promo: promo.promo,
+                              discount_percent: promo.discount_percent,
+                              date_start: promo.date_start,
+                              date_end: promo.date_end,
+                            })
+                      }
+                    >
+                      Редагувати
+                    </button>
+                    <button
+                      className="admin-btn admin-btn--small admin-btn--danger"
+                      type="button"
+                      onClick={() => handleDelete(promo)}
+                    >
+                      Видалити
+                    </button>
+                  </td>
+                </tr>
+                {editing?.id === promo.id && (
+                  <tr className="admin-form-row">
+                    <td colSpan={6}>{formCard}</td>
+                  </tr>
+                )}
+              </Fragment>
             ))}
           </tbody>
         </table>
@@ -1010,18 +1050,61 @@ function PromoTab() {
   );
 }
 
+function OrderDetails({ order }: { order: OrderItem }) {
+  const items = order.order_content || [];
+
+  return (
+    <div className="admin-card admin-form" ref={scrollIntoViewOnOpen}>
+      <h2 className="admin-subtitle">
+        Замовлення #{order.id}: {items.length} шт.
+      </h2>
+      <div className="admin-field">
+        {items.map(({ id, clothing }) => (
+          <div className="admin-photo-row" key={id}>
+            {clothingPhotoSrc(clothing, 120) ? (
+              <img src={clothingPhotoSrc(clothing, 120) || ""} alt="" />
+            ) : (
+              <div className="admin-photo-empty" />
+            )}
+            {clothing.color && (
+              <span
+                className="admin-swatch"
+                style={{ background: clothing.color }}
+                title={clothing.color}
+              />
+            )}
+            <div>
+              {clothing.name || `Товар #${clothing.id}`}
+              <div className="admin-muted">
+                {[clothing.type, clothing.size && `Розмір: ${clothing.size}`]
+                  .filter(Boolean)
+                  .join(", ")}
+              </div>
+            </div>
+            <span>{clothing.price} ₴</span>
+          </div>
+        ))}
+      </div>
+      {items.length === 0 && (
+        <p className="admin-muted">У замовленні немає товарів.</p>
+      )}
+    </div>
+  );
+}
+
 function OrdersTab() {
   const { orders, isLoading, isError } = useAdminOrders();
   const [filter, setFilter] = useState("all");
+  const [openId, setOpenId] = useState<number | null>(null);
 
-  const paidOrders = orders.filter((order) => order.status === PAID_STATUS);
+  const paidOrders = orders.filter(isPaid);
   const paidSum = paidOrders.reduce(
     (sum, order) => sum + Number(order.price),
     0,
   );
   const visibleOrders = orders.filter((order) => {
-    if (filter === "paid") return order.status === PAID_STATUS;
-    if (filter === "unpaid") return order.status !== PAID_STATUS;
+    if (filter === "paid") return isPaid(order);
+    if (filter === "unpaid") return !isPaid(order);
     return true;
   });
 
@@ -1069,59 +1152,90 @@ function OrdersTab() {
               <th>Доставка</th>
               <th>Сума</th>
               <th>Статус</th>
+              <th />
             </tr>
           </thead>
           <tbody>
             {visibleOrders.map((order) => (
-              <tr key={order.id}>
-                <td>{order.id}</td>
-                <td>
-                  {order.date
-                    ? new Date(order.date).toLocaleString("uk-UA")
-                    : "—"}
-                </td>
-                <td>
-                  {order.user ? (
-                    <>
-                      {[order.user.first_name, order.user.last_name]
-                        .filter(Boolean)
-                        .join(" ")}
-                      <div className="admin-muted">{order.user.email}</div>
-                      <div className="admin-muted">
-                        {order.user.phone_number}
-                      </div>
-                    </>
-                  ) : (
-                    "—"
-                  )}
-                </td>
-                <td>
-                  {(order.order_content || [])
-                    .map((content) => content.clothing?.name)
-                    .filter(Boolean)
-                    .join(", ") || "—"}
-                </td>
-                <td>
-                  {[
-                    order.delivery_company,
-                    order.delivery_type,
-                    order.postal_number,
-                  ]
-                    .filter(Boolean)
-                    .join(", ") || "—"}
-                </td>
-                <td>{order.price} ₴</td>
-                <td>
-                  <span
-                    className={`admin-badge ${
-                      order.status === PAID_STATUS ? "admin-badge--paid" : ""
-                    }`}
-                  >
-                    {(order.status && ORDER_STATUS_LABELS[order.status]) ||
-                      order.status}
-                  </span>
-                </td>
-              </tr>
+              <Fragment key={order.id}>
+                <tr>
+                  <td>{order.id}</td>
+                  <td>
+                    {order.date
+                      ? new Date(order.date).toLocaleString("uk-UA")
+                      : "—"}
+                  </td>
+                  <td>
+                    {order.user ? (
+                      <>
+                        {[order.user.first_name, order.user.last_name]
+                          .filter(Boolean)
+                          .join(" ")}
+                        <div className="admin-muted">{order.user.email}</div>
+                        <div className="admin-muted">
+                          {order.user.phone_number}
+                        </div>
+                      </>
+                    ) : order.guest_email ? (
+                      <>
+                        {order.guest_name}{" "}
+                        <span className="admin-badge admin-badge--guest">
+                          Гість
+                        </span>
+                        <div className="admin-muted">{order.guest_email}</div>
+                        <div className="admin-muted">{order.guest_phone}</div>
+                      </>
+                    ) : (
+                      "—"
+                    )}
+                  </td>
+                  <td>
+                    {(order.order_content || [])
+                      .map((content) => content.clothing?.name)
+                      .filter(Boolean)
+                      .join(", ") || "—"}
+                  </td>
+                  <td>
+                    {[
+                      order.delivery_company,
+                      order.delivery_type,
+                      order.postal_number,
+                    ]
+                      .filter(Boolean)
+                      .join(", ") || "—"}
+                  </td>
+                  <td>{order.price} ₴</td>
+                  <td>
+                    <span
+                      className={`admin-badge ${
+                        isPaid(order) ? "admin-badge--paid" : ""
+                      }`}
+                    >
+                      {(order.status && ORDER_STATUS_LABELS[order.status]) ||
+                        order.status}
+                    </span>
+                  </td>
+                  <td className="admin-row-actions">
+                    <button
+                      className="admin-btn admin-btn--small"
+                      type="button"
+                      aria-expanded={openId === order.id}
+                      onClick={() =>
+                        setOpenId(openId === order.id ? null : order.id)
+                      }
+                    >
+                      Деталі
+                    </button>
+                  </td>
+                </tr>
+                {openId === order.id && (
+                  <tr className="admin-form-row">
+                    <td colSpan={8}>
+                      <OrderDetails order={order} />
+                    </td>
+                  </tr>
+                )}
+              </Fragment>
             ))}
           </tbody>
         </table>

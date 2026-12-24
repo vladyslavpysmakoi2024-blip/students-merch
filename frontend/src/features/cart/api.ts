@@ -43,3 +43,26 @@ export const addPackageToCart = async ({
   });
   return res.data;
 };
+
+export interface GuestContacts {
+  guest_name: string;
+  guest_phone: string;
+  guest_email: string;
+}
+
+export const createOrder = async ({
+  clothingIds,
+  promo,
+  guest,
+}: {
+  clothingIds: number[];
+  promo?: string;
+  guest?: GuestContacts;
+}): Promise<{ payment_url?: string | null }> => {
+  const res = await api.post(guest ? "/orders/guest" : "/orders", {
+    id_clothing: clothingIds,
+    promo,
+    ...guest,
+  });
+  return res.data;
+};

@@ -18,6 +18,7 @@ import ProductPage from "@pages/ProductPage";
 import LoginPage from "@pages/LoginPage";
 import Registration from "@components/Registration";
 import CartPage from "@pages/CartPage";
+import OrderThanksPage from "@pages/OrderThanksPage";
 import FavoritesPage from "@pages/FavoritesPage";
 import CheckoutPage from "@pages/CheckoutPage";
 import SurveyPage from "@pages/SurveyPage";
@@ -98,14 +99,8 @@ function App() {
             }
           />
 
-          <Route
-            path="/cart"
-            element={
-              <ProtectedRoute>
-                <CartPage />
-              </ProtectedRoute>
-            }
-          />
+          <Route path="/cart" element={<CartPage />} />
+          <Route path="/order/thanks" element={<OrderThanksPage />} />
 
           <Route
             path="/me"

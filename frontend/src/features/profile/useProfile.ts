@@ -8,6 +8,8 @@ import {
   getOrders,
   removeFavorite,
 } from "@features/profile/api";
+import { useCurrentUser } from "@features/auth/useAuth";
+import { addToGuestCart } from "@features/cart/guestCart";
 
 export const profileKeys = {
   favorites: ["favorites"] as const,
@@ -84,9 +86,10 @@ export const useOrderReceipt = (
 
 export const useAddToCart = () => {
   const queryClient = useQueryClient();
+  const { isLoggedIn } = useCurrentUser();
 
   return useMutation({
-    mutationFn: addToCart,
+    mutationFn: isLoggedIn ? addToCart : addToGuestCart,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: profileKeys.cart });
     },

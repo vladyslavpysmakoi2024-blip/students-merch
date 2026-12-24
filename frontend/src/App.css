@@ -2185,6 +2185,33 @@ body.favorites-page-body .app::before {
   color: #c0392b;
 }
 
+.guest-contacts {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 20px;
+}
+
+.guest-contacts p {
+  margin: 0;
+  color: #3d5690;
+  font-size: 14px;
+}
+
+.guest-contacts .promo-code-input {
+  flex: none;
+  box-sizing: border-box;
+  width: 100%;
+}
+
+.order-thanks {
+  width: auto;
+  max-width: 560px;
+  box-sizing: border-box;
+  margin: 0 auto;
+  color: #3d5690;
+}
+
 .promo-discount {
   color: #3d5690;
   font-weight: 600;
@@ -4814,6 +4841,7 @@ body.favorites-page-body .app::before {
 }
 
 .admin-table-wrap {
+  container-type: inline-size;
   overflow-x: auto;
   background: #fff;
   border: 2px solid var(--main-blue);
@@ -4893,6 +4921,11 @@ body.favorites-page-body .app::before {
   white-space: nowrap;
 }
 
+.admin-badge--guest {
+  background: #e4ecf5;
+  color: var(--secondary-blue);
+}
+
 .admin-badge--paid {
   background: var(--secondary-yellow);
   color: var(--secondary-blue);
@@ -4900,6 +4933,15 @@ body.favorites-page-body .app::before {
 
 .admin-form {
   margin-bottom: 24px;
+}
+
+/* Форма під рядком: на вузькому екрані таблиця скролиться вбік, а форма лишається на ширину екрана */
+.admin-form-row .admin-form {
+  position: sticky;
+  left: 12px;
+  width: calc(100cqw - 24px);
+  margin-bottom: 0;
+  scroll-margin-top: 90px; /* щоб рядок над формою лишався видимим */
 }
 
 .admin-form-grid {

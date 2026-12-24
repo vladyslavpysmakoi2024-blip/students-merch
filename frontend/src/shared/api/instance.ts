@@ -18,6 +18,24 @@ export const api = axios.create({
   baseURL: API_BASE_URL,
 });
 
+// Чи входили в акаунт у цьому браузері. Для /user/me токен оновлюємо лише тоді:
+// інакше кожен анонімний відвідувач слав би зайвий /auth/refresh, а його ліміт спільний на IP
+const SESSION_FLAG = "has_session";
+// localStorage може бути заборонений у браузері; вхід через це ламатись не має
+const withStorage = <T>(action: (storage: Storage) => T): T | undefined => {
+  try {
+    return action(localStorage);
+  } catch {
+    return undefined;
+  }
+};
+export const markSession = () =>
+  withStorage((storage) => storage.setItem(SESSION_FLAG, "1"));
+export const clearSession = () =>
+  withStorage((storage) => storage.removeItem(SESSION_FLAG));
+const hasSession = () =>
+  Boolean(withStorage((storage) => storage.getItem(SESSION_FLAG)));
+
 interface RetryableRequestConfig extends InternalAxiosRequestConfig {
   _retry?: boolean;
 }
@@ -45,7 +63,7 @@ api.interceptors.response.use(
       (originalRequest.url.includes("/auth/login") ||
         originalRequest.url.includes("/auth/register") ||
         originalRequest.url.includes("/auth/refresh") ||
-        originalRequest.url.includes("/user/me"));
+        (originalRequest.url.includes("/user/me") && !hasSession()));
 
     if (
       error.response?.status === 401 &&
@@ -67,6 +85,12 @@ api.interceptors.response.use(
           onRefreshed();
           return api(originalRequest);
         } catch (refreshError) {
+          if (
+            axios.isAxiosError(refreshError) &&
+            refreshError.response?.status === 401
+          ) {
+            clearSession();
+          }
           isRefreshing = false;
           onRefreshed(refreshError ?? new Error("Token refresh failed"));
           return Promise.reject(refreshError);
