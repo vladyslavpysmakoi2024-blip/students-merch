@@ -1,4 +1,6 @@
+import asyncio
 from collections.abc import Sequence
+from datetime import datetime
 
 import cloudinary.exceptions
 import cloudinary.uploader
@@ -9,6 +11,7 @@ from starlette.concurrency import run_in_threadpool
 
 import app.features.admin.crud as crud_admin
 import app.features.clothing.crud as crud_clothing
+import app.features.order.crud as crud_order
 import app.features.user.crud as crud_user
 from app.api.dependencies import get_current_admin, get_db
 from app.core.cache import clear_site_cache_prefix, clear_user_cache, invalidate_user_cache
@@ -27,11 +30,14 @@ from app.features.admin.schemas import (
 )
 from app.features.clothing.models import Clothing
 from app.features.clothing.schemas import ClothingDetailSchema
+from app.features.order.monobank import MONOBANK_STATUS_MAP, get_invoice_status
 from app.features.user.models import User
 
 router = APIRouter(prefix="/admin", tags=["Admin"], dependencies=[Depends(get_current_admin)])
 
 PROMO_EXISTS_DETAIL = "Такий промокод уже існує"
+# Скільки неоплачених замовлень перевіряти за одне відкриття списку; решта — наступного разу
+PAYMENT_CHECK_LIMIT = 20
 
 
 async def get_clothes_or_404(db: AsyncSession, ids: set[int]) -> Sequence[Clothing]:
@@ -187,7 +193,27 @@ async def delete_promo(promo_id: int, db: AsyncSession = Depends(get_db)):
 
 @router.get("/orders", response_model=list[OrderAdminSchema])
 async def get_orders(db: AsyncSession = Depends(get_db)):
-    return await crud_admin.get_all_orders(db)
+    orders = await crud_admin.get_all_orders(db)
+
+    # Вебхук міг не дійти, а гість не має профілю, де статус перевіряється повторно
+    unpaid = [order for order in orders if order.invoice_id and order.status.data.upper() in ("CREATED", "PROCESSING")]
+    # Спершу ті, що перевірялись найдавніше або ніколи: так черга доходить до кожного
+    unpaid.sort(key=lambda order: (order.payment_checked_at or datetime.min, order.id))
+    unpaid = unpaid[:PAYMENT_CHECK_LIMIT]
+    results = await asyncio.gather(*(get_invoice_status(order.invoice_id) for order in unpaid))
+    if unpaid:
+        await crud_admin.mark_payments_checked(db, [order.id for order in unpaid])
+    changed = False
+    for order, mono_status in zip(unpaid, results):
+        new_status = MONOBANK_STATUS_MAP.get(((mono_status or {}).get("status") or "").lower())
+        if new_status and new_status != order.status.data.lower():
+            await crud_order.update_order_status(db, order_id=order.id, new_status=new_status)
+            changed = True
+
+    if changed:
+        db.expire_all()
+        orders = await crud_admin.get_all_orders(db)
+    return orders
 
 
 async def _set_user_banned(db: AsyncSession, user_id: int, current_admin: User, banned: bool) -> None:

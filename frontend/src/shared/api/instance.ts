@@ -18,8 +18,9 @@ export const api = axios.create({
   baseURL: API_BASE_URL,
 });
 
-// Чи входили в акаунт у цьому браузері. Для /user/me токен оновлюємо лише тоді:
-// інакше кожен анонімний відвідувач слав би зайвий /auth/refresh, а його ліміт спільний на IP
+// "1" — входили в акаунт у цьому браузері, "0" — сесії точно немає. Для /user/me при "0" токен
+// не оновлюємо: інакше анонімний відвідувач щоразу слав би /auth/refresh, а його ліміт спільний на IP.
+// Без позначки пробуємо один раз: сесія могла початись до появи цього прапорця
 const SESSION_FLAG = "has_session";
 // localStorage може бути заборонений у браузері; вхід через це ламатись не має
 const withStorage = <T>(action: (storage: Storage) => T): T | undefined => {
@@ -32,9 +33,9 @@ const withStorage = <T>(action: (storage: Storage) => T): T | undefined => {
 export const markSession = () =>
   withStorage((storage) => storage.setItem(SESSION_FLAG, "1"));
 export const clearSession = () =>
-  withStorage((storage) => storage.removeItem(SESSION_FLAG));
-const hasSession = () =>
-  Boolean(withStorage((storage) => storage.getItem(SESSION_FLAG)));
+  withStorage((storage) => storage.setItem(SESSION_FLAG, "0"));
+const mayHaveSession = () =>
+  withStorage((storage) => storage.getItem(SESSION_FLAG) !== "0") ?? false;
 
 interface RetryableRequestConfig extends InternalAxiosRequestConfig {
   _retry?: boolean;
@@ -63,7 +64,7 @@ api.interceptors.response.use(
       (originalRequest.url.includes("/auth/login") ||
         originalRequest.url.includes("/auth/register") ||
         originalRequest.url.includes("/auth/refresh") ||
-        (originalRequest.url.includes("/user/me") && !hasSession()));
+        (originalRequest.url.includes("/user/me") && !mayHaveSession()));
 
     if (
       error.response?.status === 401 &&

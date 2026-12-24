@@ -1,6 +1,7 @@
 from collections.abc import Sequence
+from datetime import datetime, timezone
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -96,6 +97,12 @@ async def update_promo(db: AsyncSession, promo: Promo, payload: PromoCreate) -> 
 
 async def delete_promo(db: AsyncSession, promo: Promo) -> None:
     await db.delete(promo)
+    await db.commit()
+
+
+async def mark_payments_checked(db: AsyncSession, order_ids: list[int]) -> None:
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    await db.execute(update(Order).where(Order.id.in_(order_ids)).values(payment_checked_at=now))
     await db.commit()
 
 

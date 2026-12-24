@@ -11,7 +11,7 @@ import app.features.promo.crud as crud_promo
 from app.api.dependencies import get_current_user, get_db
 from app.core.rate_limit import rate_limit
 from app.features.clothing.models import Clothing
-from app.features.order.monobank import create_invoice, get_invoice_status
+from app.features.order.monobank import MONOBANK_STATUS_MAP, create_invoice, get_invoice_status
 from app.features.order.schemas import (
     GuestOrderCreateSchema,
     MonobankWebhook,
@@ -28,17 +28,6 @@ from app.features.order.service import order_total
 from app.features.user.models import User
 
 router = APIRouter(prefix="/orders", tags=["Orders"])
-
-# Статуси рахунку Monobank -> статуси замовлення в нашій базі (created / processing / paid / failure)
-MONOBANK_STATUS_MAP = {
-    "created": "created",
-    "processing": "processing",
-    "hold": "processing",
-    "success": "paid",
-    "failure": "failure",
-    "expired": "failure",
-    "reversed": "failure",
-}
 
 
 # Отримання каталогу замовлень
@@ -85,6 +74,8 @@ async def _checkout(
             discount_percent = promo.discount_percent
 
         price = order_total((item.price * item_counts[item.id] for item in clothes), discount_percent)
+        if payload.price is not None and payload.price != price:
+            raise HTTPException(status_code=409, detail="Сума змінилась. Онови сторінку й перевір кошик")
 
         # 2. Створюємо замовлення в БД
         new_order = await crud_order.create_order(db, payload=payload, price=price, user_id=user_id)

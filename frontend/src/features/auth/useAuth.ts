@@ -13,6 +13,7 @@ import {
   UpdateUserPayload,
   UpdatePasswordPayload,
 } from "@features/auth/api";
+import { AxiosError } from "axios";
 import { moveGuestCartToAccount } from "@features/cart/guestCart";
 
 const authKeys = {
@@ -25,6 +26,7 @@ export const useCurrentUser = () => {
     data: user,
     isLoading,
     isError,
+    error,
   } = useQuery({
     // Тут сходяться всі способи входу: пароль, реєстрація і повернення з Google
     queryFn: async () => {
@@ -39,7 +41,11 @@ export const useCurrentUser = () => {
     staleTime: 5 * 60 * 1000,
   });
 
-  return { user, isLoading, isError, isLoggedIn: !!user };
+  // Гість — це лише 401. За інших помилок не знаємо, чи є акаунт
+  const isAuthUnknown =
+    isError && !user && (error as AxiosError).response?.status !== 401;
+
+  return { user, isLoading, isError, isLoggedIn: !!user, isAuthUnknown };
 };
 
 export const useLogin = () => {

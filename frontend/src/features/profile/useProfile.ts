@@ -86,10 +86,13 @@ export const useOrderReceipt = (
 
 export const useAddToCart = () => {
   const queryClient = useQueryClient();
-  const { isLoggedIn } = useCurrentUser();
+  const { isLoggedIn, isAuthUnknown } = useCurrentUser();
 
   return useMutation({
-    mutationFn: isLoggedIn ? addToCart : addToGuestCart,
+    mutationFn: async (item: { clothingId: number }) => {
+      if (isAuthUnknown) throw new Error("Не вдалося перевірити вхід");
+      return isLoggedIn ? addToCart(item) : addToGuestCart(item);
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: profileKeys.cart });
     },

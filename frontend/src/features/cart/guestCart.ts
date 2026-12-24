@@ -1,11 +1,15 @@
+import { QueryClient } from "@tanstack/react-query";
 import { AxiosError } from "axios";
 import { getClothingDetail } from "@features/clothing/api";
-import { addToCart } from "@features/profile/api";
+import { clothingKeys } from "@features/clothing/useClothing";
+import { mergeCart } from "@features/cart/api";
 import { CartItem } from "@shared/types/api";
 
 // Кошик покупця без акаунта. Зберігаємо лише id та кількість: назви й ціни
 // щоразу беремо з каталогу, щоб вони не застарівали.
 const STORAGE_KEY = "guest_cart";
+// Ключ перенесення саме цього вмісту: за ним сервер упізнає повторний запит
+const MERGE_KEY = "guest_cart_key";
 
 interface GuestCartEntry {
   product_id: number;
@@ -21,14 +25,23 @@ const read = (): GuestCartEntry[] => {
   }
 };
 
-const write = (entries: GuestCartEntry[]) =>
+const write = (entries: GuestCartEntry[]) => {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
+  localStorage.removeItem(MERGE_KEY);
+};
 
-export const getGuestCart = async (): Promise<CartItem[]> => {
+export const getGuestCart = async (
+  queryClient: QueryClient,
+): Promise<CartItem[]> => {
   const items = await Promise.all(
     read().map(async ({ product_id, quantity }): Promise<CartItem | null> => {
       try {
-        const item = await getClothingDetail(product_id);
+        // З кешу: інакше кожна зміна кількості слала б запит на кожен товар
+        const item = await queryClient.fetchQuery({
+          queryKey: clothingKeys.detail(String(product_id)),
+          queryFn: () => getClothingDetail(product_id),
+          staleTime: 60 * 1000,
+        });
         return {
           cart_id: product_id,
           product_id,
@@ -43,7 +56,10 @@ export const getGuestCart = async (): Promise<CartItem[]> => {
         };
       } catch (error) {
         // Товар видалили з каталогу; інші помилки показуємо, щоб не губити кошик
-        if ((error as AxiosError).response?.status === 404) return null;
+        if ((error as AxiosError).response?.status === 404) {
+          removeGuestCartItem(product_id);
+          return null;
+        }
         throw error;
       }
     }),
@@ -76,24 +92,37 @@ export const updateGuestCartItemQuantity = async ({
 export const removeGuestCartItem = async (cartId: number) =>
   write(read().filter((entry) => entry.product_id !== cartId));
 
-// Після входу переносить гостьовий кошик в акаунт. Повертає true, якщо щось змінилось.
-// Помилка не заважає входу: неперенесене лишається і спробується наступного разу.
+export const hasGuestCart = () => read().length > 0;
+
+// Після входу переносить гостьовий кошик в акаунт. Повертає true, якщо було що переносити.
+// Помилка не заважає входу: кошик лишається в браузері і спробується наступного разу.
+// Повтор іде з тим самим ключем, тож сервер не поверне прибране з кошика акаунта.
 export const moveGuestCartToAccount = async (): Promise<boolean> => {
-  if (!read().length) return false;
+  const sent = read();
+  if (!sent.length) return false;
   try {
-    const items = await getGuestCart();
-    write(items.map(({ product_id, quantity }) => ({ product_id, quantity })));
-    for (const { product_id, quantity } of items) {
-      // Прибираємо до запиту: перезавантаження сторінки не має додати товар двічі
-      const before = read();
-      await removeGuestCartItem(product_id);
-      try {
-        await addToCart({ clothingId: product_id, quantity });
-      } catch (error) {
-        write(before);
-        throw error;
-      }
-    }
+    // Не crypto.randomUUID: він недоступний на http поза localhost
+    const key =
+      localStorage.getItem(MERGE_KEY) ||
+      `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    localStorage.setItem(MERGE_KEY, key);
+    await mergeCart(
+      key,
+      sent.map(({ product_id, quantity }) => ({
+        id_clothing: product_id,
+        quantity,
+      })),
+    );
+    // Додане чи змінене в іншій вкладці під час запиту лишається
+    write(
+      read().filter(
+        (entry) =>
+          !sent.some(
+            ({ product_id, quantity }) =>
+              product_id === entry.product_id && quantity === entry.quantity,
+          ),
+      ),
+    );
   } catch (error) {
     console.error("Не вдалося перенести кошик в акаунт:", error);
   }

@@ -33,6 +33,7 @@ STARTUP_MIGRATIONS = [
     'ALTER TABLE "order" ADD COLUMN IF NOT EXISTS guest_name TEXT;',
     'ALTER TABLE "order" ADD COLUMN IF NOT EXISTS guest_phone TEXT;',
     'ALTER TABLE "order" ADD COLUMN IF NOT EXISTS guest_email TEXT;',
+    'ALTER TABLE "order" ADD COLUMN IF NOT EXISTS payment_checked_at TIMESTAMP;',
     (
         "INSERT INTO enum_status (data) "
         "SELECT v FROM (VALUES ('CREATED'), ('FAILED'), ('COMPLETED'), ('PROCESSING'), ('PAID')) AS t(v) "

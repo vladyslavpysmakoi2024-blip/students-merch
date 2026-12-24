@@ -37,10 +37,12 @@ class OrderCreateInfoSchema(OrderAddressBase):
 
 
 # Використовує базову схему створення для онлайн-оплати
-# Ціни тут немає навмисно: суму рахує сервер
+# Суму завжди рахує сервер
 class OrderCreateSchema(BaseModel):
     id_clothing: list[Annotated[int, Field(gt=0, le=2**31 - 1)]] = Field(min_length=1, max_length=100)
     promo: str | None = Field(default=None, max_length=50)
+    # Сума, яку бачить покупець. Її тільки звіряємо з нашою, щоб не списати іншу
+    price: Decimal | None = None
 
 
 # Замовлення без акаунта: контакти обов'язкові, бо іншого зв'язку з покупцем немає

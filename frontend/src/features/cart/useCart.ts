@@ -19,14 +19,23 @@ export const cartKeys = {
 };
 
 export const useCart = () => {
-  const { isLoggedIn, isLoading: isUserLoading } = useCurrentUser();
+  const queryClient = useQueryClient();
+  const {
+    isLoggedIn,
+    isLoading: isUserLoading,
+    isAuthUnknown,
+  } = useCurrentUser();
   const { data = [], isLoading, isError } = useQuery({
     queryKey: [...cartKeys.all, isLoggedIn ? "user" : "guest"],
-    queryFn: isLoggedIn ? getCart : getGuestCart,
-    enabled: !isUserLoading,
+    queryFn: isLoggedIn ? getCart : () => getGuestCart(queryClient),
+    enabled: !isUserLoading && !isAuthUnknown,
   });
 
-  return { cart: data, isLoading: isUserLoading || isLoading, isError };
+  return {
+    cart: data,
+    isLoading: isUserLoading || isLoading,
+    isError: isError || isAuthUnknown,
+  };
 };
 
 export const useUpdateCartItemQuantity = () => {

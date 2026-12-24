@@ -37,6 +37,11 @@ services:
       - path: ./backend/.env
         required: false
     environment:
+      # Empty on purpose: the app prefers these two over DATABASE_* and REDIS_URL
+      DATABASE_URL: ""
+      KV_REST_API_URL: ""
+      # Google login and Monobank send the browser back here
+      FRONTEND_URL: "http://localhost:3000"
       DATABASE_USERNAME: postgres
       DATABASE_PASSWORD: postgres
       DATABASE_NAME: merch_shop

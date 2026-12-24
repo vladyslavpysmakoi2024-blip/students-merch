@@ -6,6 +6,17 @@ from app.core.config import FRONTEND_URL, MONOBANK_TOKEN, WEBHOOK_URL
 
 MONO_API_URL = "https://api.monobank.ua/api/merchant/invoice/create"
 
+# Статуси рахунку Monobank -> статуси замовлення в нашій базі (created / processing / paid / failure)
+MONOBANK_STATUS_MAP = {
+    "created": "created",
+    "processing": "processing",
+    "hold": "processing",
+    "success": "paid",
+    "failure": "failure",
+    "expired": "failure",
+    "reversed": "failure",
+}
+
 
 async def create_invoice(
     amount: Decimal,

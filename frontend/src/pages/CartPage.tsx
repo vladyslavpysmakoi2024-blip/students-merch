@@ -7,6 +7,7 @@ import {
   useCreateOrder,
 } from "@features/cart/useCart";
 import { GuestContacts } from "@features/cart/api";
+import { hasGuestCart } from "@features/cart/guestCart";
 import { useCurrentUser } from "@features/auth/useAuth";
 import { isShopper } from "@shared/lib/clothingType";
 import { optimizePhotoUrl } from "@shared/lib/clothingPhoto";
@@ -69,11 +70,19 @@ function CartPage() {
     setPromoError("");
   };
 
-  const total = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
+  // Рахуємо в цілих копійках: сума має збігтися з серверною (order_total)
+  const totalKop = cart.reduce(
+    (sum, item) => sum + Math.round(item.price * 100) * item.quantity,
+    0,
+  );
+  const total = totalKop / 100;
   const itemsCount = cart.reduce((sum, item) => sum + item.quantity, 0);
   const discountPercent = promo ? Number(promo.discount_percent) : 0;
-  const discount = Number(((total * discountPercent) / 100).toFixed(2));
-  const totalToPay = Number((total - discount).toFixed(2));
+  const discountKop = Math.floor(
+    (totalKop * Math.round(discountPercent * 100) + 5000) / 10000,
+  );
+  const discount = discountKop / 100;
+  const totalToPay = (totalKop - discountKop) / 100;
 
   const handleCheckout = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -87,6 +96,7 @@ function CartPage() {
 
       const order = await createOrder.mutateAsync({
         clothingIds,
+        price: totalToPay.toFixed(2),
         promo: promo?.promo,
         guest: isLoggedIn ? undefined : guest,
       });
@@ -173,6 +183,12 @@ function CartPage() {
 
         <div className="cart-layout">
           <div className="cart-items">
+            {isLoggedIn && hasGuestCart() && (
+              <p className="promo-code-error" role="alert">
+                Не всі товари, додані до входу, перенеслися в акаунт. Онови
+                сторінку, щоб спробувати ще раз.
+              </p>
+            )}
             {cart.map((item) => {
               const photoSrc = optimizePhotoUrl(item.photo, 240);
               return (
