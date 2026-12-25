@@ -1,4 +1,5 @@
 from collections import Counter
+from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
@@ -6,12 +7,13 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import app.features.order.crud as crud_order
+import app.features.promo.crud as crud_promo
 from app.api.dependencies import get_current_user, get_db
 from app.core.rate_limit import rate_limit
-from app.core.schemas import ResponseStatus
 from app.features.clothing.models import Clothing
-from app.features.order.monobank import create_invoice, get_invoice_status
+from app.features.order.monobank import MONOBANK_STATUS_MAP, create_invoice, get_invoice_status
 from app.features.order.schemas import (
+    GuestOrderCreateSchema,
     MonobankWebhook,
     OrderCatalogSchema,
     OrderCreateInfoSchema,
@@ -22,20 +24,10 @@ from app.features.order.schemas import (
     ReceiptCustomerSchema,
     ReceiptItemSchema,
 )
+from app.features.order.service import order_total
 from app.features.user.models import User
 
 router = APIRouter(prefix="/orders", tags=["Orders"])
-
-# Статуси рахунку Monobank -> статуси замовлення в нашій базі (created / processing / paid / failure)
-MONOBANK_STATUS_MAP = {
-    "created": "created",
-    "processing": "processing",
-    "hold": "processing",
-    "success": "paid",
-    "failure": "failure",
-    "expired": "failure",
-    "reversed": "failure",
-}
 
 
 # Отримання каталогу замовлень
@@ -63,6 +55,73 @@ async def get_info_for_new_order(current_user: User = Depends(get_current_user))
     return current_user
 
 
+async def _checkout(
+    db: AsyncSession, payload: OrderCreateSchema, user_id: int | None, redirect_path: str
+) -> OrderCreateResponse:
+    """Спільне оформлення для покупців з акаунтом і без: рахує суму, зберігає замовлення, створює рахунок."""
+    try:
+        # 1. Ціни беремо лише з БД
+        item_counts = Counter(payload.id_clothing)
+        clothes = (await db.execute(select(Clothing).where(Clothing.id.in_(item_counts)))).scalars().all()
+        if len(clothes) != len(item_counts):
+            raise HTTPException(status_code=400, detail="Деяких товарів уже немає в каталозі. Онови кошик")
+
+        discount_percent = Decimal(0)
+        if payload.promo and payload.promo.strip():
+            promo = await crud_promo.get_active_promo(db, promo=payload.promo.strip())
+            if not promo:
+                raise HTTPException(status_code=400, detail="Промокод не знайдено або він більше не діє")
+            discount_percent = promo.discount_percent
+
+        price = order_total((item.price * item_counts[item.id] for item in clothes), discount_percent)
+        if payload.price is not None and payload.price != price:
+            raise HTTPException(status_code=409, detail="Сума змінилась. Онови сторінку й перевір кошик")
+
+        # 2. Створюємо замовлення в БД
+        new_order = await crud_order.create_order(db, payload=payload, price=price, user_id=user_id)
+
+        # 3. Формуємо список товарів (basketOrder) для фіскалізації та чеків у Monobank
+        basket_items = []
+        for clothing in clothes:
+            qty = item_counts[clothing.id]
+            item_dict = {
+                "name": clothing.name or f"Товар #{clothing.id}",
+                "qty": qty,
+                "sum": int(clothing.price * qty * 100),
+                "unit": "шт.",
+                "code": str(clothing.id),
+            }
+            if clothing.photos and clothing.photos[0]:
+                item_dict["icon"] = clothing.photos[0]
+            if clothing.type:
+                item_dict["header"] = clothing.type
+            if clothing.size:
+                item_dict["footer"] = f"Розмір: {clothing.size}"
+            basket_items.append(item_dict)
+
+        # 4. Звертаємось до API Monobank (отримуємо і url, і invoice_id)
+        payment_url, invoice_id = await create_invoice(
+            amount=price,
+            order_id=new_order.id,
+            redirect_path=redirect_path,
+            basket_items=basket_items,
+        )
+
+        if not payment_url:
+            raise HTTPException(status_code=500, detail="Не вдалося згенерувати посилання на оплату")
+
+        # 5. Зберігаємо invoice_id у щойно створене замовлення
+        await crud_order.update_order_invoice_id(db, order_id=new_order.id, invoice_id=invoice_id)
+
+        return OrderCreateResponse(message="Order created", payment_url=payment_url)
+
+    except SQLAlchemyError as exc:
+        await db.rollback()
+        # Текст помилки БД не віддаємо: маршрут для гостей публічний
+        print(f"Order save error: {exc}", flush=True)
+        raise HTTPException(status_code=500, detail="Не вдалося зберегти замовлення") from exc
+
+
 @router.post(
     "",
     status_code=status.HTTP_201_CREATED,
@@ -74,54 +133,19 @@ async def create_order(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    try:
-        # 1. Створюємо замовлення в БД
-        new_order = await crud_order.create_order(db=db, user=current_user, payload=payload)
+    return await _checkout(db, payload, user_id=current_user.id, redirect_path="/me")
 
-        # 2. Формуємо список товарів (basketOrder) для фіскалізації та чеків у Monobank
-        basket_items = []
-        if payload.id_clothing:
-            item_counts = Counter(payload.id_clothing)
-            query = select(Clothing).where(Clothing.id.in_(list(item_counts.keys())))
-            res = await db.execute(query)
-            clothings = res.scalars().all()
-            for clothing in clothings:
-                qty = item_counts[clothing.id]
-                item_sum_kop = round(float(clothing.price) * qty * 100)
-                icon_url = clothing.photos[0] if (clothing.photos and len(clothing.photos) > 0) else None
-                item_dict = {
-                    "name": clothing.name or f"Товар #{clothing.id}",
-                    "qty": qty,
-                    "sum": item_sum_kop,
-                    "unit": "шт.",
-                    "code": str(clothing.id),
-                }
-                if icon_url:
-                    item_dict["icon"] = icon_url
-                if clothing.type:
-                    item_dict["header"] = clothing.type
-                if clothing.size:
-                    item_dict["footer"] = f"Розмір: {clothing.size}"
-                basket_items.append(item_dict)
 
-        # 3. Звертаємось до API Monobank (отримуємо і url, і invoice_id)
-        payment_url, invoice_id = await create_invoice(
-            amount=float(new_order.price),
-            order_id=new_order.id,
-            basket_items=basket_items if basket_items else None,
-        )
-
-        if not payment_url:
-            raise HTTPException(status_code=500, detail="Не вдалося згенерувати посилання на оплату")
-
-        # 4. Зберігаємо invoice_id у щойно створене замовлення
-        await crud_order.update_order_invoice_id(db, order_id=new_order.id, invoice_id=invoice_id)
-
-        return {"status": ResponseStatus.SUCCESS, "message": "Order created", "payment_url": payment_url}
-
-    except SQLAlchemyError as exc:
-        await db.rollback()
-        raise HTTPException(status_code=500, detail=f"Error while saving: {exc!s}") from exc
+# Окремий маршрут, а не необов'язковий логін: інакше прострочений токен мовчки давав би гостьове замовлення.
+# Ліміт по IP вищий, бо кампус ділить одну адресу
+@router.post(
+    "/guest",
+    status_code=status.HTTP_201_CREATED,
+    response_model=OrderCreateResponse,
+    dependencies=[Depends(rate_limit("guest-order", 20, 60))],
+)
+async def create_guest_order(payload: GuestOrderCreateSchema, db: AsyncSession = Depends(get_db)):
+    return await _checkout(db, payload, user_id=None, redirect_path="/order/thanks")
 
 
 @router.get("/{order_id}", response_model=OrderDetailSchema)
@@ -241,11 +265,14 @@ async def monobank_webhook(payload: MonobankWebhook, db: AsyncSession = Depends(
     order = await crud_order.get_order_by_invoice_id(db, invoice_id=payload.invoiceId)
 
     if order:
-        # 2. Перекладаємо статус Monobank у наш (success -> paid тощо).
-        # Невідомий статус ігноруємо, щоб не записати в базу значення, якого немає в enum
-        final_status = MONOBANK_STATUS_MAP.get(payload.status or "")
+        # 2. Вебхук не підписаний, тож тілу не віримо: справжній статус питаємо в Monobank.
+        # 503 — щоб Monobank не вважав сповіщення доставленим
+        mono_status = await get_invoice_status(payload.invoiceId)
+        if not mono_status:
+            raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Payment status unavailable")
 
-        # 3. Оновлюємо статус у базі за унікальним id цього замовлення
+        # 3. Невідомий статус ігноруємо, щоб не записати в базу значення, якого немає в enum
+        final_status = MONOBANK_STATUS_MAP.get((mono_status.get("status") or "").lower())
         if final_status:
             await crud_order.update_order_status(db, order_id=order.id, new_status=final_status)
 

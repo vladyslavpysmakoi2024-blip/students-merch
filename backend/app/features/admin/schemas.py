@@ -86,3 +86,6 @@ class OrderUserSchema(BaseModel):
 
 class OrderAdminSchema(OrderDetailSchema):
     user: OrderUserSchema | None = None
+    guest_name: str | None = None
+    guest_phone: str | None = None
+    guest_email: str | None = None

@@ -30,6 +30,10 @@ STARTUP_MIGRATIONS = [
     'ALTER TABLE "user" ADD COLUMN IF NOT EXISTS is_banned BOOLEAN NOT NULL DEFAULT FALSE;',
     "ALTER TABLE survey_response ADD COLUMN IF NOT EXISTS assigned_package_id TEXT;",
     ("ALTER TABLE survey_response ADD COLUMN IF NOT EXISTS is_package_confirmed BOOLEAN NOT NULL DEFAULT FALSE;"),
+    'ALTER TABLE "order" ADD COLUMN IF NOT EXISTS guest_name TEXT;',
+    'ALTER TABLE "order" ADD COLUMN IF NOT EXISTS guest_phone TEXT;',
+    'ALTER TABLE "order" ADD COLUMN IF NOT EXISTS guest_email TEXT;',
+    'ALTER TABLE "order" ADD COLUMN IF NOT EXISTS payment_checked_at TIMESTAMP;',
     (
         "INSERT INTO enum_status (data) "
         "SELECT v FROM (VALUES ('CREATED'), ('FAILED'), ('COMPLETED'), ('PROCESSING'), ('PAID')) AS t(v) "

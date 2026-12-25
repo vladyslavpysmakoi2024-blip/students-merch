@@ -29,6 +29,12 @@ class Order(Base):
     status: Mapped[EnumStatus] = relationship(EnumStatus)
     user: Mapped[User] = relationship("User", back_populates="orders")
     invoice_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Контакти покупця без акаунта; у таких замовлень id_user порожній
+    guest_name: Mapped[str | None] = mapped_column(Text, nullable=True)
+    guest_phone: Mapped[str | None] = mapped_column(Text, nullable=True)
+    guest_email: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Коли адмінка востаннє питала в Monobank статус оплати
+    payment_checked_at: Mapped[DateTime | None] = mapped_column(DateTime, nullable=True)
 
     order_content: Mapped[list[OrderContent]] = relationship(
         "OrderContent", back_populates="order", cascade="all, delete-orphan"

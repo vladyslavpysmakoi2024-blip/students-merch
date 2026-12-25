@@ -1,4 +1,4 @@
-import { api } from "@shared/api/instance";
+import { api, clearSession, markSession } from "@shared/api/instance";
 import { User } from "@shared/types/api";
 
 export interface LoginPayload {
@@ -38,11 +38,13 @@ export const register = async (data: RegisterPayload) => {
 
 export const getCurrentUser = async (): Promise<User> => {
   const res = await api.get<User>("/user/me");
+  markSession();
   return res.data;
 };
 
 export const logout = async () => {
   const res = await api.post("/auth/logout");
+  clearSession();
   return res.data;
 };
 

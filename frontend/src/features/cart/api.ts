@@ -6,6 +6,14 @@ export const getCart = async (): Promise<CartItem[]> => {
   return res.data;
 };
 
+export const mergeCart = async (
+  key: string,
+  items: { id_clothing: number; quantity: number }[],
+) => {
+  const res = await api.post("/cart/merge", { key, items });
+  return res.data;
+};
+
 export const updateCartItemQuantity = async ({
   cartId,
   quantity,
@@ -40,6 +48,32 @@ export const addPackageToCart = async ({
     package_id: packageId,
     tshirt_id: tshirtId,
     tote_id: toteId,
+  });
+  return res.data;
+};
+
+export interface GuestContacts {
+  guest_name: string;
+  guest_phone: string;
+  guest_email: string;
+}
+
+export const createOrder = async ({
+  clothingIds,
+  price,
+  promo,
+  guest,
+}: {
+  clothingIds: number[];
+  price: string;
+  promo?: string;
+  guest?: GuestContacts;
+}): Promise<{ payment_url?: string | null }> => {
+  const res = await api.post(guest ? "/orders/guest" : "/orders", {
+    id_clothing: clothingIds,
+    price,
+    promo,
+    ...guest,
   });
   return res.data;
 };

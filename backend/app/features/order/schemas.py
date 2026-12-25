@@ -1,7 +1,9 @@
+import re
 from datetime import datetime
 from decimal import Decimal
+from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints, field_validator
 
 from app.core.schemas import ResponseStatus
 
@@ -35,9 +37,26 @@ class OrderCreateInfoSchema(OrderAddressBase):
 
 
 # Використовує базову схему створення для онлайн-оплати
+# Суму завжди рахує сервер
 class OrderCreateSchema(BaseModel):
-    price: Decimal = Field(max_digits=10, decimal_places=2, examples=["0.00"])
-    id_clothing: list[int]
+    id_clothing: list[Annotated[int, Field(gt=0, le=2**31 - 1)]] = Field(min_length=1, max_length=100)
+    promo: str | None = Field(default=None, max_length=50)
+    # Сума, яку бачить покупець. Її тільки звіряємо з нашою, щоб не списати іншу
+    price: Decimal | None = None
+
+
+# Замовлення без акаунта: контакти обов'язкові, бо іншого зв'язку з покупцем немає
+class GuestOrderCreateSchema(OrderCreateSchema):
+    guest_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=100)]
+    guest_phone: Annotated[str, StringConstraints(strip_whitespace=True, max_length=25, pattern=r"^\+?[\d\s()\-]+$")]
+    guest_email: EmailStr
+
+    @field_validator("guest_phone")
+    @classmethod
+    def check_phone_digits(cls, value: str) -> str:
+        if not 10 <= len(re.sub(r"\D", "", value)) <= 15:
+            raise ValueError("Phone must have 10 to 15 digits")
+        return value
 
 
 # Розширює базу для списку

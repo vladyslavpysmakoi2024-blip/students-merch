@@ -13,24 +13,39 @@ import {
   UpdateUserPayload,
   UpdatePasswordPayload,
 } from "@features/auth/api";
+import { AxiosError } from "axios";
+import { moveGuestCartToAccount } from "@features/cart/guestCart";
 
 const authKeys = {
   user: ["user", "me"] as const,
 };
 
 export const useCurrentUser = () => {
+  const queryClient = useQueryClient();
   const {
     data: user,
     isLoading,
     isError,
+    error,
   } = useQuery({
-    queryFn: getCurrentUser,
+    // Тут сходяться всі способи входу: пароль, реєстрація і повернення з Google
+    queryFn: async () => {
+      const currentUser = await getCurrentUser();
+      if (await moveGuestCartToAccount()) {
+        queryClient.invalidateQueries({ queryKey: ["cart"] });
+      }
+      return currentUser;
+    },
     queryKey: authKeys.user,
     retry: false,
     staleTime: 5 * 60 * 1000,
   });
 
-  return { user, isLoading, isError, isLoggedIn: !!user };
+  // Гість — це лише 401. За інших помилок не знаємо, чи є акаунт
+  const isAuthUnknown =
+    isError && !user && (error as AxiosError).response?.status !== 401;
+
+  return { user, isLoading, isError, isLoggedIn: !!user, isAuthUnknown };
 };
 
 export const useLogin = () => {

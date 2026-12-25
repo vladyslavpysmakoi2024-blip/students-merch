@@ -10,7 +10,7 @@ services:
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: merch_shop
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5433:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -31,7 +31,17 @@ services:
     restart: unless-stopped
     ports:
       - "8000:8000"
+    # Google, Monobank and WEBHOOK_URL come from backend/.env; `environment` below wins over it,
+    # so the local database is used even if that file points to the cloud one
+    env_file:
+      - path: ./backend/.env
+        required: false
     environment:
+      # Empty on purpose: the app prefers these two over DATABASE_* and REDIS_URL
+      DATABASE_URL: ""
+      KV_REST_API_URL: ""
+      # Google login and Monobank send the browser back here
+      FRONTEND_URL: "http://localhost:3000"
       DATABASE_USERNAME: postgres
       DATABASE_PASSWORD: postgres
       DATABASE_NAME: merch_shop
@@ -43,6 +53,10 @@ services:
       REFRESH_TOKEN_EXPIRE_IN_DAYS: "7"
       SESSION_SECRET_KEY: ${SESSION_SECRET_KEY:-your-fallback-secret-key-12345}
       CLOUDINARY_URL: ${CLOUDINARY_URL}
+      # Local plain HTTP: the production defaults need HTTPS and block curl
+      COOKIE_SECURE: "false"
+      COOKIE_SAMESITE: "lax"
+      BOT_BLOCK_ENABLED: "false"
       CORS_ORIGINS: "http://localhost:3000,http://127.0.0.1:3000"
       REDIS_URL: "redis://redis:6379/0"
     depends_on:
@@ -55,7 +69,7 @@ services:
     image: docker.io/library/redis:alpine
     container_name: local-redis
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     volumes:
       - redis_data:/data
     command: redis-server --appendonly yes

@@ -6,13 +6,14 @@ import app.features.clothing.crud as crud_clothing
 import app.features.survey.crud as crud_survey
 from app.api.dependencies import get_current_user, get_db
 from app.core.colors import color_name
-from app.core.schemas import ResponseStatus
+from app.core.schemas import MessageResponse, ResponseStatus
 from app.features.cart.schemas import (
     CartAddResponse,
     CartDeleteResponse,
     CartItemCreate,
     CartItemResponse,
     CartItemUpdate,
+    CartMerge,
     CartPackageCreate,
     CartUpdateResponse,
 )
@@ -63,6 +64,16 @@ async def add_to_cart(
         return {"status": ResponseStatus.UPDATED, "new_quantity": item.quantity}
 
     return {"status": ResponseStatus.UPDATED, "cart_item_id": item.id}
+
+
+@router.post("/merge", response_model=MessageResponse)
+async def merge_guest_cart(
+    data: CartMerge,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    await crud_cart.merge_cart(db, current_user.id, data.key, {item.id_clothing: item.quantity for item in data.items})
+    return {"message": "Cart merged"}
 
 
 @router.post("/package")

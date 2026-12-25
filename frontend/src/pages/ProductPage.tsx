@@ -24,7 +24,7 @@ function ProductPage() {
   const id = searchParams.get("id");
 
   const navigate = useNavigate();
-  const { isLoggedIn } = useCurrentUser();
+  const { isLoggedIn, isLoading: isUserLoading } = useCurrentUser();
 
   const { product, isLoading, isError } = useClothingDetail(id);
   const { clothes } = useClothingList();
@@ -120,11 +120,6 @@ function ProductPage() {
   }, [product?.id, product?.size, product?.type]);
 
   const handleBuyClick = () => {
-    if (!isLoggedIn) {
-      navigate("/login");
-      return;
-    }
-
     if (!product?.id) return;
 
     let clothingId = product.id;
@@ -307,7 +302,7 @@ function ProductPage() {
               <button
                 className="buy-btn"
                 onClick={handleBuyClick}
-                disabled={isAddingToCart}
+                disabled={isAddingToCart || isUserLoading}
               >
                 КУПИТИ
               </button>

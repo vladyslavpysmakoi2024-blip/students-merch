@@ -8,6 +8,8 @@ import {
   getOrders,
   removeFavorite,
 } from "@features/profile/api";
+import { useCurrentUser } from "@features/auth/useAuth";
+import { addToGuestCart } from "@features/cart/guestCart";
 
 export const profileKeys = {
   favorites: ["favorites"] as const,
@@ -84,9 +86,13 @@ export const useOrderReceipt = (
 
 export const useAddToCart = () => {
   const queryClient = useQueryClient();
+  const { isLoggedIn, isAuthUnknown } = useCurrentUser();
 
   return useMutation({
-    mutationFn: addToCart,
+    mutationFn: async (item: { clothingId: number }) => {
+      if (isAuthUnknown) throw new Error("Не вдалося перевірити вхід");
+      return isLoggedIn ? addToCart(item) : addToGuestCart(item);
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: profileKeys.cart });
     },

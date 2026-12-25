@@ -63,6 +63,9 @@ export interface OrderItem {
   postal_number?: string | null;
   items_count?: number;
   user?: User | null;
+  guest_name?: string | null;
+  guest_phone?: string | null;
+  guest_email?: string | null;
   order_content?: OrderContentItem[];
 }
 

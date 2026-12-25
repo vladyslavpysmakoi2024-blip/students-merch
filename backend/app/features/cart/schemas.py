@@ -11,6 +11,16 @@ class CartItemCreate(BaseModel):
     quantity: int = 1
 
 
+class CartMergeItem(BaseModel):
+    id_clothing: int = Field(gt=0, le=2**31 - 1)
+    quantity: int = Field(ge=1, le=2**31 - 1)
+
+
+class CartMerge(BaseModel):
+    key: str = Field(min_length=1, max_length=64)
+    items: list[CartMergeItem] = Field(min_length=1, max_length=1000)
+
+
 class CartPackageCreate(BaseModel):
     package_id: str | None = None
     tshirt_id: int | None = None
